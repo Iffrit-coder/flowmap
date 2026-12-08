@@ -41,11 +41,8 @@ export async function resolveAccess(req: ApiRequest, mapId: string): Promise<Acc
   const userId = await getUserId(req)
 
   if (userId) {
-    const owned = await sql`select 1 from maps where id = ${mapId} and user_id = ${userId}`
-    if (owned.length > 0) return { role: 'owner', userId }
-
-    const granted = await sql`select role from map_grants where map_id = ${mapId} and user_id = ${userId}`
-    if (granted.length > 0) return { role: granted[0].role as Role, userId }
+    const role = await roleForUser(userId, mapId)
+    if (role) return { role, userId }
   }
 
   const token = shareToken(req)
@@ -65,6 +62,16 @@ export async function resolveAccess(req: ApiRequest, mapId: string): Promise<Acc
   }
 
   return null
+}
+
+/** What an account may do with a map through ownership or a named grant —
+ * the routes a signed-in person (or an app acting for them) has. Link tokens
+ * are deliberately not considered: they belong to whoever holds the URL. */
+export async function roleForUser(userId: string, mapId: string): Promise<Role | null> {
+  const owned = await sql`select 1 from maps where id = ${mapId} and user_id = ${userId}`
+  if (owned.length > 0) return 'owner'
+  const granted = await sql`select role from map_grants where map_id = ${mapId} and user_id = ${userId}`
+  return granted.length > 0 ? (granted[0].role as Role) : null
 }
 
 /** Resolves a link token on its own, for the case where the holder has a token

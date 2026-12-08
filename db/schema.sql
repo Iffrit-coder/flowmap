@@ -100,3 +100,50 @@ create table if not exists map_grants (
 );
 
 create index if not exists map_grants_user_idx on map_grants (user_id);
+
+-- OAuth 2.1 for MCP clients (Claude and others). Clients register themselves
+-- (RFC 7591), so a row here says nothing about trust — only that something
+-- asked for a client_id. Trust comes from a signed-in user approving it.
+create table if not exists oauth_clients (
+  client_id          text primary key,
+  -- SHA-256 of the secret, for clients that asked to be confidential. Null for
+  -- public clients, which prove possession with PKCE alone.
+  client_secret_hash text,
+  name               text not null,
+  redirect_uris      jsonb not null,
+  auth_method        text not null default 'none'
+                     check (auth_method in ('none', 'client_secret_post', 'client_secret_basic')),
+  created_at         timestamptz not null default now()
+);
+
+-- One row per (user, client) the user has approved. This is what the
+-- "Connections" panel lists, and deleting it is how access is withdrawn.
+create table if not exists oauth_grants (
+  user_id      text not null references users (id) on delete cascade,
+  client_id    text not null references oauth_clients (client_id) on delete cascade,
+  scope        text not null,
+  created_at   timestamptz not null default now(),
+  last_used_at timestamptz,
+  primary key (user_id, client_id)
+);
+
+-- Authorization codes, access tokens, and refresh tokens. As with the other
+-- token tables only a SHA-256 is stored. Codes and refresh tokens are
+-- single-use: they are consumed with `delete ... returning`.
+create table if not exists oauth_tokens (
+  token_hash     text primary key,
+  kind           text not null check (kind in ('code', 'access', 'refresh')),
+  client_id      text not null references oauth_clients (client_id) on delete cascade,
+  user_id        text not null references users (id) on delete cascade,
+  scope          text not null,
+  resource       text,
+  -- Codes only: where the code may be redeemed, and the PKCE challenge it must
+  -- be redeemed with.
+  redirect_uri   text,
+  code_challenge text,
+  expires_at     timestamptz not null,
+  created_at     timestamptz not null default now()
+);
+
+create index if not exists oauth_tokens_user_client_idx on oauth_tokens (user_id, client_id);
+create index if not exists oauth_tokens_expiry_idx on oauth_tokens (expires_at);
