@@ -26,6 +26,9 @@ Create the tables once:
 psql "$DATABASE_URL" -f db/schema.sql
 ```
 
+Re-run it after pulling: every statement is guarded, so it only adds what is
+missing (the MCP connection tables, for instance).
+
 Then:
 
 ```bash
@@ -55,7 +58,7 @@ npx vercel --prod
 | `DATABASE_URL` | yes | Neon connection string. |
 | `RESEND_API_KEY` | no | Enables outbound email. Without it, password reset and verification links are generated but never delivered — the endpoints still behave identically so they give nothing away. |
 | `AUTH_EMAIL_FROM` | no | Sender address, e.g. `flowmap <hello@yourdomain>`. Defaults to Resend's shared `onboarding@resend.dev`, which **only delivers to the address that owns the Resend account** — enough to test, not enough to mail anyone else. Sending to other people needs a verified domain. |
-| `APP_URL` | no | Origin used to build emailed links. Read from configuration rather than the request's `Host` header, which is attacker-controlled and would otherwise let someone put their own domain into a real reset email. |
+| `APP_URL` | no | Origin used to build emailed links. Read from configuration rather than the request's `Host` header, which is attacker-controlled and would otherwise let someone put their own domain into a real reset email. Also the OAuth issuer for MCP clients when set, so it must be the exact origin the site is served from. |
 | `AUTH_REQUIRE_EMAIL_VERIFICATION` | no | `true` blocks sign-in until the address is confirmed. Leave it off until email is confirmed working, or every account locks out. |
 | `ALERT_EMAIL` | no | Address to notify when a handler throws. Capped at 4 emails/hour. |
 
@@ -116,6 +119,51 @@ first, and checked row for row.
   come as **can view** or **can edit**, and both are revocable at any time. Maps
   shared with you appear under **Shared with me**, and a view-only map opens with
   its editing controls gone.
+
+## Connecting Claude (MCP)
+
+flowmap is also an [MCP](https://modelcontextprotocol.io) server, so Claude can
+read and edit your maps for you ("add these steps to my onboarding map", "mark
+everything Sam owns as blocked"). Edits land in the same maps you see, and an
+open map picks them up within a few seconds without a reload.
+
+1. Open **Connections** on the dashboard and copy the address shown there:
+   `https://<your-deployment>/api/mcp`.
+2. In Claude: **Settings → Connectors → Add custom connector**, and paste it.
+   In Claude Code: `claude mcp add --transport http flowmap https://<your-deployment>/api/mcp`.
+3. Claude opens a flowmap page asking you to allow it. Sign in if needed and
+   click **Allow**. Claude never sees your password.
+
+From then on Claude acts as you, with exactly your access: your own maps, plus
+anything shared with you by name (view-only stays view-only). **Connections**
+lists every connected app and disconnects one immediately. Resetting your
+password disconnects all of them.
+
+The tools: `list_maps`, `get_map`, `create_map` (a whole map with steps,
+connections and loops in one call), `rename_map`, `add_step` (optionally spliced
+into an existing arrow), `update_step`, `delete_step` (optionally bridging the
+gap), `connect_steps`, `update_connection`, `delete_connection`, and `delete_map`
+(owner only).
+
+How it fits together:
+
+- [`api/mcp.ts`](api/mcp.ts) speaks MCP's Streamable HTTP transport, stateless:
+  one JSON-RPC request in, one JSON reply out, which suits a serverless function.
+  The tools are in [`api/_lib/mcpTools.ts`](api/_lib/mcpTools.ts) and the graph
+  edits they make in [`api/_lib/mapEdit.ts`](api/_lib/mapEdit.ts).
+- Sign-in is OAuth 2.1 ([`api/_lib/oauth.ts`](api/_lib/oauth.ts)): discovery via
+  `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`
+  (rewritten onto `/api/oauth/*` in `vercel.json`), dynamic client registration,
+  PKCE (S256 only), and tokens bound to this server's `/api/mcp` resource.
+  Access tokens last an hour; refresh tokens rotate on every use and last 60
+  days. As elsewhere, only SHA-256 hashes of codes and tokens are stored.
+- Every tool write goes through the same validation as an editor save
+  (`sanitizeMapInput`) and the same revision check. If someone else saved in
+  between, the tool re-reads the map and reapplies its edit rather than
+  overwriting theirs.
+
+If `APP_URL` is set it is used as the OAuth issuer and must be the exact origin
+the site is served from. Otherwise the origin comes from the request.
 
 ## The one interesting bit
 

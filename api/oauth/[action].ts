@@ -25,9 +25,19 @@ const ROUTES: Record<string, Handler> = {
 /** Called by MCP clients, possibly from a browser, and none of them carry cookies. */
 const PUBLIC = new Set(['server-metadata', 'resource-metadata', 'register', 'token', 'revoke'])
 
+/** Belt and braces for the /.well-known rewrites: if the platform hands over
+ * the original path without the action filled in, work it out from the path. */
+function fromPath(url: string | undefined): string {
+  const path = (url ?? '').split('?')[0]
+  if (path.startsWith('/.well-known/oauth-protected-resource')) return 'resource-metadata'
+  if (path.startsWith('/.well-known/oauth-authorization-server')) return 'server-metadata'
+  if (path === '/.well-known/openid-configuration') return 'server-metadata'
+  return path.match(/^\/api\/oauth\/([^/]+)$/)?.[1] ?? ''
+}
+
 export default async function handler(req: ApiRequest, res: ServerResponse) {
   const raw = req.query?.action as string | string[] | undefined
-  const action = Array.isArray(raw) ? raw[0] : (raw ?? '')
+  const action = (Array.isArray(raw) ? raw[0] : raw) || fromPath(req.url)
   const route = ROUTES[action]
   if (!route) return sendJson(res, 404, { error: 'not found' })
   if (PUBLIC.has(action) && allowCors(req, res)) return

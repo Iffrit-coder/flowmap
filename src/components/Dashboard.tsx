@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import * as api from '../api'
+import ConnectionsDialog from './ConnectionsDialog'
 import ShareDialog from './ShareDialog'
 import { useAuthStore } from '../authStore'
 import { downloadDoc, downloadLibrary } from '../download'
@@ -191,6 +192,7 @@ export default function Dashboard() {
   const email = useAuthStore((s) => s.email)
   const emailVerified = useAuthStore((s) => s.emailVerified)
   const logout = useAuthStore((s) => s.logout)
+  const [connectionsOpen, setConnectionsOpen] = useState(false)
   const [resendState, setResendState] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle')
   const fileInput = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
@@ -383,6 +385,8 @@ export default function Dashboard() {
         </div>
       )}
 
+      {connectionsOpen && <ConnectionsDialog onClose={() => setConnectionsOpen(false)} />}
+
       <div className="dashboard-toolbar">
         <input
           type="search"
@@ -394,6 +398,9 @@ export default function Dashboard() {
         />
         <div className="account">
           <span className="account-email">{email}</span>
+          <button type="button" onClick={() => setConnectionsOpen(true)}>
+            Connections
+          </button>
           <button type="button" onClick={logout}>
             Sign out
           </button>

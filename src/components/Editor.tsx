@@ -13,7 +13,7 @@ import '@xyflow/react/dist/style.css'
 
 import * as api from '../api'
 import { findBackEdges } from '../graph'
-import { flushSave, useCanEdit, useStore } from '../store'
+import { flushSave, isSettled, useCanEdit, useStore } from '../store'
 import ConflictBanner from './ConflictBanner'
 import Inspector from './Inspector'
 import LoopEdge from './LoopEdge'
@@ -69,6 +69,33 @@ function EditorCanvas({ mapId, preloaded = false }: { mapId: string; preloaded?:
   }, [mapId, preloaded, loadMap, fitView])
 
   useEffect(() => () => flushSave(), [])
+
+  // Pick up changes saved elsewhere — another tab, a collaborator, or an app
+  // connected over MCP — while the map is open. Only when nothing local is
+  // pending, so a refresh can never eat what the user just typed; if both sides
+  // do change it, the save conflict check still catches it.
+  useEffect(() => {
+    const check = () => {
+      if (document.visibilityState !== 'visible' || !isSettled()) return
+      if (useStore.getState().id !== mapId) return
+      api
+        .getMap(mapId)
+        .then((doc) => {
+          const state = useStore.getState()
+          if (state.id === doc.id && doc.rev > state.rev && isSettled()) state.applyRemote(doc)
+        })
+        .catch(() => {
+          // Transient; the next tick tries again. A dead session has already
+          // been routed back to sign-in by the API layer.
+        })
+    }
+    const timer = setInterval(check, 8000)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [mapId])
 
   const backEdges = useMemo(() => findBackEdges(nodes, rawEdges), [nodes, rawEdges])
 

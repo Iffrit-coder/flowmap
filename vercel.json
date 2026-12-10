@@ -3,6 +3,13 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/.well-known/oauth-protected-resource", "destination": "/api/oauth/resource-metadata?action=resource-metadata" },
+    { "source": "/.well-known/oauth-protected-resource/:path*", "destination": "/api/oauth/resource-metadata?action=resource-metadata" },
+    { "source": "/.well-known/oauth-authorization-server", "destination": "/api/oauth/server-metadata?action=server-metadata" },
+    { "source": "/.well-known/oauth-authorization-server/:path*", "destination": "/api/oauth/server-metadata?action=server-metadata" },
+    { "source": "/.well-known/openid-configuration", "destination": "/api/oauth/server-metadata?action=server-metadata" }
+  ],
   "headers": [
     {
       "source": "/(.*)",
