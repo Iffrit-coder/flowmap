@@ -192,4 +192,35 @@ export function importMaps(maps: Partial<MapDoc>[]): Promise<{ maps: MapRecord[]
   return request('/maps/import', { method: 'POST', body: JSON.stringify({ maps }) })
 }
 
+export type OAuthRequest = Record<string, string>
+
+/** What the consent screen shows: who is asking, and where approval sends you.
+ * `redirect` instead means the request is already decided (an error the app
+ * should hear about), and the screen just forwards there. */
+export function describeOAuth(
+  params: OAuthRequest,
+): Promise<{ clientName: string; redirectHost: string } | { redirect: string }> {
+  return request(`/oauth/describe?${new URLSearchParams(params).toString()}`)
+}
+
+export function answerOAuth(params: OAuthRequest, approve: boolean): Promise<{ redirect: string }> {
+  return request('/oauth/approve', { method: 'POST', body: JSON.stringify({ ...params, approve }) })
+}
+
+export type Connection = {
+  clientId: string
+  name: string
+  host: string
+  connectedAt: string
+  lastUsedAt: string | null
+}
+
+export function listConnections(): Promise<{ connections: Connection[] }> {
+  return request('/oauth/connections')
+}
+
+export function disconnect(clientId: string): Promise<{ ok: true }> {
+  return request('/oauth/connections', { method: 'DELETE', body: JSON.stringify({ clientId }) })
+}
+
 export { ApiError }

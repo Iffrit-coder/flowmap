@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import AuthScreen from './components/AuthScreen'
 import Dashboard from './components/Dashboard'
 import Editor from './components/Editor'
+import OAuthConsent from './components/OAuthConsent'
 import ResetScreen from './components/ResetScreen'
 import SharedMap from './components/SharedMap'
 import VerifyScreen from './components/VerifyScreen'
@@ -13,6 +14,7 @@ type Route =
   | { view: 'reset'; token: string }
   | { view: 'verify'; token: string }
   | { view: 'shared'; token: string }
+  | { view: 'oauth'; params: Record<string, string> }
 
 function parseRoute(hash: string): Route {
   // Tokens are base64url, so the character class has to allow - and _.
@@ -22,6 +24,10 @@ function parseRoute(hash: string): Route {
   if (verify) return { view: 'verify', token: verify[1] }
   const shared = hash.match(/^#\/shared\/([\w-]+)$/)
   if (shared) return { view: 'shared', token: shared[1] }
+  // An app asking to connect (see api/oauth). The request rides in the hash so
+  // it survives a detour through sign-in.
+  const oauth = hash.match(/^#\/oauth\/authorize\?(.*)$/)
+  if (oauth) return { view: 'oauth', params: Object.fromEntries(new URLSearchParams(oauth[1])) }
   const map = hash.match(/^#\/map\/([\w-]+)$/)
   return map ? { view: 'map', id: map[1] } : { view: 'dashboard' }
 }
@@ -57,6 +63,7 @@ export default function App() {
   if (route.view === 'shared') return <SharedMap key={route.token} token={route.token} />
 
   if (status === 'signed-out') return <AuthScreen />
+  if (route.view === 'oauth') return <OAuthConsent params={route.params} />
   if (route.view === 'map') return <Editor key={route.id} mapId={route.id} />
   return <Dashboard />
 }

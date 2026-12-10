@@ -70,3 +70,55 @@ export function withErrors(context: string, handler: Handler): Handler {
     }
   }
 }
+
+/** Reads an `application/x-www-form-urlencoded` body (the OAuth token endpoint's
+ * format) or, leniently, a JSON one. Values are flattened to strings. */
+export async function readForm(req: ApiRequest): Promise<Record<string, string>> {
+  let parsed: unknown = req.body
+  if (parsed === undefined) {
+    const chunks: Buffer[] = []
+    for await (const chunk of req) chunks.push(chunk as Buffer)
+    parsed = Buffer.concat(chunks).toString('utf8')
+  }
+  if (typeof parsed === 'string') {
+    const raw = parsed.trim()
+    if (raw.startsWith('{')) {
+      try {
+        parsed = JSON.parse(raw)
+      } catch {
+        return {}
+      }
+    } else {
+      return Object.fromEntries(new URLSearchParams(raw))
+    }
+  }
+  if (Buffer.isBuffer(parsed)) return Object.fromEntries(new URLSearchParams(parsed.toString('utf8')))
+  const out: Record<string, string> = {}
+  if (parsed && typeof parsed === 'object') {
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === 'string') out[k] = v
+      else if (typeof v === 'number' || typeof v === 'boolean') out[k] = String(v)
+    }
+  }
+  return out
+}
+
+/** For endpoints an MCP client calls from a browser context (metadata, client
+ * registration, token exchange, the MCP endpoint itself). None of them read
+ * cookies, so a wildcard origin grants nothing a direct request wouldn't. */
+export function allowCors(req: IncomingMessage, res: ServerResponse): boolean {
+  res.setHeader('Access-Control-Allow-Origin', '*')
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS')
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Authorization, Content-Type, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID',
+  )
+  res.setHeader('Access-Control-Expose-Headers', 'WWW-Authenticate, Mcp-Session-Id, Mcp-Protocol-Version')
+  res.setHeader('Access-Control-Max-Age', '86400')
+  if (req.method === 'OPTIONS') {
+    res.statusCode = 204
+    res.end()
+    return true
+  }
+  return false
+}

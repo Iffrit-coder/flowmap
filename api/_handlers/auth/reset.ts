@@ -44,6 +44,10 @@ export default withErrors('auth/reset', async (req: ApiRequest, res: ServerRespo
   // password has to end every session, not just add a new way in. The user is
   // signed out everywhere and signs in fresh.
   await sql`delete from sessions where user_id = ${userId}`
+  // Connected apps too: a token minted from a hijacked session would otherwise
+  // outlive the reset that was meant to lock the intruder out.
+  await sql`delete from oauth_tokens where user_id = ${userId}`
+  await sql`delete from oauth_grants where user_id = ${userId}`
   if (email) await clearLimit(`login:email:${email}`)
 
   sendJson(res, 200, { ok: true })

@@ -1,4 +1,4 @@
-import type { FlowEdge, StepNode } from './types'
+import type { FlowEdge, StepNode } from './types.js'
 
 /** An edge the user explicitly drew top-to-top is a loop by intent. */
 const drawnAsLoop = (edge: FlowEdge) =>

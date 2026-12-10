@@ -34,6 +34,9 @@ type State = {
   rename: (name: string) => void
   toDoc: () => MapDoc
   loadMap: (doc: MapRecord) => void
+  /** Takes a newer revision saved elsewhere (another tab, a collaborator, an
+   * app connected over MCP) while keeping the user's selection. */
+  applyRemote: (doc: MapRecord) => void
   resolveConflictByReloading: () => void
   resolveConflictByOverwriting: () => void
 }
@@ -109,19 +112,41 @@ export const useStore = create<State>((set, get) => ({
     return { version: 1, id: id ?? nanoid(8), name, nodes, edges, pinned, updatedAt: new Date().toISOString() }
   },
 
-  loadMap: (doc) =>
+  loadMap: (doc) => {
+    const name = doc.name ?? 'Untitled process'
+    const nodes = doc.nodes ?? []
+    const edges = doc.edges ?? []
+    lastSynced = contentKey(name, nodes, edges)
     set({
       id: doc.id,
-      name: doc.name ?? 'Untitled process',
-      nodes: doc.nodes ?? [],
-      edges: doc.edges ?? [],
+      name,
+      nodes,
+      edges,
       pinned: doc.pinned ?? false,
       rev: doc.rev ?? 0,
       role: doc.role ?? 'owner',
       conflict: null,
       selectedId: null,
       selectedEdgeId: null,
-    }),
+    })
+  },
+
+  applyRemote: (doc) => {
+    const { selectedId, selectedEdgeId } = get()
+    const nodes = (doc.nodes ?? []).map((n) => (n.id === selectedId ? { ...n, selected: true } : n))
+    const edges = (doc.edges ?? []).map((e) => (e.id === selectedEdgeId ? { ...e, selected: true } : e))
+    lastSynced = contentKey(doc.name, nodes, edges)
+    set({
+      name: doc.name,
+      nodes,
+      edges,
+      pinned: doc.pinned,
+      rev: doc.rev,
+      role: doc.role,
+      selectedId: nodes.some((n) => n.id === selectedId) ? selectedId : null,
+      selectedEdgeId: edges.some((e) => e.id === selectedEdgeId) ? selectedEdgeId : null,
+    })
+  },
 
   /** Take theirs: the local edits since the conflict are discarded. */
   resolveConflictByReloading: () => {
@@ -146,6 +171,22 @@ export const useStore = create<State>((set, get) => ({
  * an autosave can never silently unpin a map.
  */
 let saveTimer: ReturnType<typeof setTimeout> | undefined
+let inFlight = 0
+
+/** The parts of the document the server stores, as one comparable string.
+ * React Flow rewrites the node array for things that are not the document at
+ * all — measured sizes, selection, drag state — and saving on each of those
+ * would bump the revision for nothing, and race anyone else writing the map. */
+function contentKey(name: string, nodes: StepNode[], edges: FlowEdge[]): string {
+  return JSON.stringify([
+    name,
+    nodes.map((n) => [n.id, n.position.x, n.position.y, n.data]),
+    edges.map((e) => [e.id, e.source, e.target, e.sourceHandle ?? null, e.targetHandle ?? null, e.data?.label ?? '']),
+  ])
+}
+
+/** The content as of the last load or successful save. */
+let lastSynced = ''
 
 function scheduleSave(): void {
   clearTimeout(saveTimer)
@@ -154,6 +195,7 @@ function scheduleSave(): void {
 
 export function flushSave(keepalive = false): void {
   clearTimeout(saveTimer)
+  saveTimer = undefined
   const { id, name, nodes, edges, rev, role, conflict } = useStore.getState()
   if (!id) return
   // A viewer's edits would be refused by the server anyway; not sending them
@@ -161,13 +203,19 @@ export function flushSave(keepalive = false): void {
   if (role === 'viewer') return
   // Already conflicted — wait for the user to choose rather than racing them.
   if (conflict) return
+  const key = contentKey(name, nodes, edges)
+  if (key === lastSynced) return
 
+  inFlight++
   void api
     .updateMap(id, { name, nodes, edges, rev }, keepalive)
     .then((saved) => {
       // Only advance if we are still on the same map; the editor may have moved
       // on while this request was in flight.
-      if (useStore.getState().id === saved.id) useStore.setState({ rev: saved.rev })
+      if (useStore.getState().id === saved.id) {
+        lastSynced = key
+        useStore.setState({ rev: saved.rev })
+      }
     })
     .catch((err: unknown) => {
       if (err instanceof api.ConflictError) {
@@ -175,6 +223,17 @@ export function flushSave(keepalive = false): void {
       }
       // Anything else is transient; the next edit schedules another save.
     })
+    .finally(() => {
+      inFlight--
+    })
+}
+
+/** True when everything on screen has reached the server: nothing typed but
+ * unsent, nothing in flight. Only then is it safe to swap in a newer revision
+ * from elsewhere without throwing away the user's work. */
+export function isSettled(): boolean {
+  const { name, nodes, edges, conflict } = useStore.getState()
+  return saveTimer === undefined && inFlight === 0 && !conflict && contentKey(name, nodes, edges) === lastSynced
 }
 
 useStore.subscribe((state, prev) => {

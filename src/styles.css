@@ -939,3 +939,35 @@ textarea:focus {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   border-color: var(--accent);
 }
+
+/* OAuth consent: the auth card, widened a little for the list of permissions. */
+.consent-card {
+  max-width: 420px;
+}
+
+.consent-email {
+  color: var(--text, inherit);
+}
+
+.consent-section-label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.consent-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.consent-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
